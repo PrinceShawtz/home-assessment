@@ -1,0 +1,231 @@
+import React, { useState, useEffect } from 'react';
+import './ConsentManagement.css';
+import { apiService } from '../services/apiService';
+import { useWeb3 } from '../hooks/useWeb3';
+
+const ConsentManagement = ({ account }) => {
+  const { signMessage } = useWeb3();
+  const [consents, setConsents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [formData, setFormData] = useState({
+    patientId: '',
+    purpose: '',
+  });
+
+  useEffect(() => {
+    const fetchConsents = async () => {
+      setLoading(true);
+      try {
+        const status = filterStatus === 'all' ? null : filterStatus;
+        const response = await apiService.getConsents(null, status);
+        setConsents(response.consents || []);
+        setError(null);
+      } catch (err) {
+        setError(err.message);
+        setConsents([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchConsents();
+  }, [filterStatus]);
+
+  const handleCreateConsent = async (e) => {
+    e.preventDefault();
+    if (!account) {
+      alert('Please connect your wallet first');
+      return;
+    }
+
+    try {
+      // Create a message to sign
+      const message = `I consent to: ${formData.purpose} for patient: ${formData.patientId}`;
+
+      // Sign the message using signMessage
+      const signature = await signMessage(message);
+
+      // Call apiService.createConsent with patientId, purpose, account, and signature
+      await apiService.createConsent({
+        patientId: formData.patientId,
+        purpose: formData.purpose,
+        walletAddress: account,
+        signature: signature,
+      });
+
+      // Refresh consents and reset form
+      const status = filterStatus === 'all' ? null : filterStatus;
+      const response = await apiService.getConsents(null, status);
+      setConsents(response.consents || []);
+
+      setFormData({ patientId: '', purpose: '' });
+      setShowCreateForm(false);
+    } catch (err) {
+      alert('Failed to create consent: ' + err.message);
+    }
+  };
+
+  const handleUpdateStatus = async (consentId, newStatus) => {
+    try {
+      // Call apiService.updateConsent to update the status
+      await apiService.updateConsent(consentId, { status: newStatus });
+
+      // Refresh consents list
+      const status = filterStatus === 'all' ? null : filterStatus;
+      const response = await apiService.getConsents(null, status);
+      setConsents(response.consents || []);
+    } catch (err) {
+      alert('Failed to update consent: ' + err.message);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="consent-management-container">
+        <div className="loading">Loading consents...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="consent-management-container">
+      <div className="consent-header">
+        <h2>Consent Management</h2>
+        <button
+          className="create-btn"
+          onClick={() => setShowCreateForm(!showCreateForm)}
+          disabled={!account}
+        >
+          {showCreateForm ? 'Cancel' : 'Create New Consent'}
+        </button>
+      </div>
+
+      {!account && (
+        <div className="warning">
+          Please connect your MetaMask wallet to manage consents
+        </div>
+      )}
+
+      {showCreateForm && account && (
+        <div className="create-consent-form">
+          <h3>Create New Consent</h3>
+          <form onSubmit={handleCreateConsent}>
+            <div className="form-group">
+              <label>Patient ID</label>
+              <input
+                type="text"
+                value={formData.patientId}
+                onChange={(e) => setFormData({ ...formData, patientId: e.target.value })}
+                required
+                placeholder="e.g., patient-001"
+              />
+            </div>
+            <div className="form-group">
+              <label>Purpose</label>
+              <select
+                value={formData.purpose}
+                onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                required
+              >
+                <option value="">Select purpose...</option>
+                <option value="Research Study Participation">Research Study Participation</option>
+                <option value="Data Sharing with Research Institution">Data Sharing with Research Institution</option>
+                <option value="Third-Party Analytics Access">Third-Party Analytics Access</option>
+                <option value="Insurance Provider Access">Insurance Provider Access</option>
+              </select>
+            </div>
+            <button type="submit" className="submit-btn">
+              Sign & Create Consent
+            </button>
+          </form>
+        </div>
+      )}
+
+      <div className="consent-filters">
+        <button
+          className={filterStatus === 'all' ? 'active' : ''}
+          onClick={() => setFilterStatus('all')}
+        >
+          All
+        </button>
+        <button
+          className={filterStatus === 'active' ? 'active' : ''}
+          onClick={() => setFilterStatus('active')}
+        >
+          Active
+        </button>
+        <button
+          className={filterStatus === 'pending' ? 'active' : ''}
+          onClick={() => setFilterStatus('pending')}
+        >
+          Pending
+        </button>
+      </div>
+
+      {error && (
+        <div className="error-message">
+          Error: {error}
+        </div>
+      )}
+
+      <div className="consents-list">
+        {consents.length === 0 ? (
+          <div className="no-consents">
+            <p>No consents found</p>
+          </div>
+        ) : (
+          consents.map((consent) => (
+            <div key={consent.id} className="consent-card">
+              <div className="consent-header-info">
+                <div className="consent-id">ID: {consent.id}</div>
+                <div className={`consent-status ${consent.status.toLowerCase()}`}>
+                  {consent.status}
+                </div>
+              </div>
+              <div className="consent-details">
+                <div className="consent-detail-item">
+                  <strong>Patient ID:</strong> {consent.patientId}
+                </div>
+                <div className="consent-detail-item">
+                  <strong>Purpose:</strong> {consent.purpose}
+                </div>
+                <div className="consent-detail-item">
+                  <strong>Wallet Address:</strong>
+                  <span className="wallet-address">
+                    {consent.walletAddress ? `${consent.walletAddress.substring(0, 6)}...${consent.walletAddress.substring(consent.walletAddress.length - 4)}` : 'N/A'}
+                  </span>
+                </div>
+                <div className="consent-detail-item">
+                  <strong>Created At:</strong> {new Date(consent.createdAt).toLocaleString()}
+                </div>
+                {consent.blockchainTxHash && (
+                  <div className="consent-detail-item">
+                    <strong>Blockchain TX Hash:</strong>
+                    <span className="tx-hash">
+                      {consent.blockchainTxHash.substring(0, 10)}...{consent.blockchainTxHash.substring(consent.blockchainTxHash.length - 8)}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div className="consent-actions">
+                <button
+                  className="action-btn"
+                  onClick={() => handleUpdateStatus(consent.id, consent.status === 'pending' ? 'active' : 'pending')}
+                >
+                  {consent.status === 'pending' ? 'Activate Consent' : 'Deactivate Consent'}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default ConsentManagement;
+
+
